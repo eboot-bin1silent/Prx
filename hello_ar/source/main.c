@@ -1,41 +1,119 @@
-// hello_ar - Educational GoldHEN plugin (PRX)
-// Shows a notification and logs process info to klog when loaded.
-#include <stdio.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <string.h>
+#include "ps4.h"
+#include "kern.h"
+#include "proc.h"
+#include "gta.h"
 
-#include "plugin_common.h"
+extern char gtaPayload[];
+extern int gtaPayloadSize;
 
-attr_public const char *g_pluginName = "hello_ar";
-attr_public const char *g_pluginDesc = "Hello plugin (Arabic tutorial)";
-attr_public const char *g_pluginAuth = "Tutorial";
-attr_public uint32_t g_pluginVersion = 0x00000100; // 1.00
+int gamePID;
 
-static struct proc_info procInfo;
+double(*ceil)(double x);
+int(*sceSysUtilSendSystemNotificationWithText)(int messageType, char* message);
 
-int32_t attr_public plugin_load(int32_t argc, const char *argv[]) {
-    final_printf("[%s] plugin_load\n", g_pluginName);
-
-    // current process (game) information
-    sys_sdk_proc_info(&procInfo);
-    print_proc_info();
-
-    // on-screen notification
-    Notify(TEX_ICON_SYSTEM, "hello_ar loaded\nTitle: %s  v%s",
-           procInfo.titleid, procInfo.version);
-    return 0;
+void sysNotify(char* msg) {
+	sceSysUtilSendSystemNotificationWithText(222, msg);
 }
 
-int32_t attr_public plugin_unload(int32_t argc, const char *argv[]) {
-    final_printf("[%s] plugin_unload\n", g_pluginName);
-    return 0;
+BOOL gameCheck() {
+	procAttach(gamePID);
+
+	u64 testBytes;
+	procReadBytes(gamePID, GameCheckAddress, (void*)&testBytes, sizeof(testBytes));
+
+	BOOL success = FALSE;
+	switch (testBytes)
+	{
+	case GameCheck127Bytes:
+		sysNotify("1.27 GTA V detected.");
+		success = TRUE;
+		break;
+	case GameCheck100USBytes:
+		sysNotify("1.00 US GTA V detected.\nThis payload can only be used on 1.27 GTA V.");
+		break;
+	case GameCheck100EUBytes:
+		sysNotify("1.00 EU GTA V detected.\nThis payload can only be used on 1.27 GTA V.");
+		break;
+	default:
+		sysNotify("Failed to detect GTA V.");
+		break;
+	}
+
+	procDetach(gamePID);
+	return success;
+}
+BOOL setupDone() {
+	procAttach(gamePID);
+
+	BOOL allocationNeeded;
+	procReadBytes(gamePID, &gtaVars->allocationNeeded, &allocationNeeded, sizeof(allocationNeeded));
+
+	procDetach(gamePID);
+	return !allocationNeeded;
 }
 
-s32 attr_module_hidden module_start(s64 argc, const void *args) {
-    return 0;
+void runSetup() {
+	procAttach(gamePID);
+
+	BOOL allocationNeeded = TRUE;
+	procWriteBytes(gamePID, &gtaVars->allocationNeeded, &allocationNeeded, sizeof(allocationNeeded));
+
+	void* null = NULL;
+	procWriteBytes(gamePID, &gtaVars->executableSpace, &null, sizeof(null));
+	procWriteBytes(gamePID, &gtaVars->dataSpace, &null, sizeof(null));
+
+	int executableSize = (int)ceil((double)gtaPayloadSize / 0x4000) * 0x4000;
+	procWriteBytes(gamePID, &gtaVars->allocationSize, &executableSize, sizeof(executableSize));
+
+	procWriteBytes(gamePID, PayloadAddress, nativeHook, 0x1000);
+
+	u8 syscallASM[] = { SyscallBytes };
+	procWriteBytes(gamePID, SyscallAddress, syscallASM, sizeof(syscallASM));
+
+	u8 hookASM[] = { HookBytes };
+	procWriteBytes(gamePID, HookAddress, hookASM, sizeof(hookASM));
+
+	procDetach(gamePID);
+}
+void startExecution() {
+	procAttach(gamePID);
+
+	void* executableSpace;
+	procReadBytes(gamePID, &gtaVars->executableSpace, &executableSpace, sizeof(executableSpace));
+
+	procWriteBytes(gamePID, executableSpace, gtaPayload, gtaPayloadSize);
+
+	procDetach(gamePID);
 }
 
-s32 attr_module_hidden module_stop(s64 argc, const void *args) {
-    return 0;
+int _main(void) {
+	initKernel();
+	initLibc();
+
+	kexec(kernelPayload, NULL);
+
+	int libc = sceKernelLoadStartModule("libSceLibcInternal.sprx", 0, NULL, 0, 0, 0);
+	RESOLVE(libc, ceil);
+
+	int sysUtil = sceKernelLoadStartModule("/system/common/lib/libSceSysUtil.sprx", 0, NULL, 0, 0, 0);
+	RESOLVE(sysUtil, sceSysUtilSendSystemNotificationWithText);
+
+	sysNotify("Payload loaded.\nPlease launch GTA V.");
+	gamePID = findProcess("eboot.bin");
+
+	sceKernelSleep(3);
+
+	if (!gameCheck()) {
+		return 0;
+	}
+
+	sysNotify("Setting up environment.");
+	runSetup();
+
+	while (!setupDone()) sceKernelSleep(3);
+
+	startExecution();
+	sysNotify("Mods activated.\nEnjoy!");
+
+	return 0;
 }
