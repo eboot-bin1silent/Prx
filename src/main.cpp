@@ -7,7 +7,6 @@
 #include <orbis/libkernel.h>
 
 #include "invoker.hpp"
-#include "gta5_natives.hpp"
 
 #define attr_public __attribute__((visibility("default")))
 
@@ -18,13 +17,10 @@ attr_public uint32_t    g_pluginVersion = 0x00010000;
 
 static constexpr uint64_t RVA_GET_PLAYER_PED   = 0xAA9310;
 static constexpr uint64_t RVA_GET_FRAME_COUNT  = 0x9F6430;
-static constexpr uint64_t RVA_COMMAND_HASH_TBL = 0x3E0F910;
 
 static Detour   g_frame_detour;
 static bool     g_hook_installed  = false;
 static bool     g_logged_first_hk = false;
-static bool     g_tried_natives   = false;
-static bool     g_natives_ready   = false;
 static int      g_last_frame      = -1;
 
 typedef int64_t (*native_handler_t)(rage::scrNativeCallContext*);
@@ -41,27 +37,77 @@ static void send_ps4_notification(const char* msg) {
     klog("[%s] notify ret=%d\n", g_pluginName, ret);
 }
 
-static void draw_persistent_hud_text(const char* text, float x, float y, float scale) {
-    gta5::invoke_hash<void>(gta5::hash::SET_TEXT_FONT, 0);
-    gta5::invoke_hash<void>(gta5::hash::SET_TEXT_SCALE, scale, scale);
-    gta5::invoke_hash<void>(gta5::hash::SET_TEXT_COLOUR, 255, 255, 255, 255);
-    gta5::invoke_hash<void>(gta5::hash::SET_TEXT_OUTLINE);
-    gta5::invoke_hash<void>(gta5::hash::BEGIN_TEXT_COMMAND_DISPLAY_TEXT, "STRING");
-    gta5::invoke_hash<void>(gta5::hash::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME, text);
-    gta5::invoke_hash<void>(gta5::hash::END_TEXT_COMMAND_DISPLAY_TEXT, x, y);
+// عناوين دوال الرسم داخل eboot (CUSA00411 v1.57)
+static constexpr uint64_t RVA_IS_CONTROL_PRESSED             = 0x00A6A450;
+static constexpr uint64_t RVA_BEGIN_TEXT_DISPLAY_HELP        = 0x9E0790;
+static constexpr uint64_t RVA_END_TEXT_DISPLAY_HELP          = 0x9E07A0;
+static constexpr uint64_t RVA_DRAW_RECT                      = 0x9CCAC0;
+static constexpr uint64_t RVA_SET_TEXT_FONT                  = 0x9E19F0;
+static constexpr uint64_t RVA_SET_TEXT_SCALE                 = 0x9E18D0;
+static constexpr uint64_t RVA_SET_TEXT_COLOUR                = 0x9E18F0;
+static constexpr uint64_t RVA_SET_TEXT_CENTRE                = 0x9E1930;
+static constexpr uint64_t RVA_BEGIN_TEXT_DISPLAY             = 0x9E0690;
+static constexpr uint64_t RVA_ADD_TEXT_SUBSTRING_PLAYER_NAME = 0x9E08F0;
+static constexpr uint64_t RVA_END_TEXT_DISPLAY               = 0x9E06C0;
+
+// ===== إعدادات شكل القائمة: غيّرها وجرّب =====
+// الإحداثيات من 0 إلى 1، و (x, y) هي مركز المستطيل
+static constexpr float MENU_X        = 0.85f;   // المركز أفقياً (أكبر = أقرب لليمين)
+static constexpr float MENU_Y        = 0.20f;   // المركز عمودياً (أكبر = أنزل)
+static constexpr float MENU_WIDTH    = 0.22f;
+static constexpr float HEADER_HEIGHT = 0.06f;
+
+static void draw_rect(float x, float y, float w, float h, int r, int g, int b, int a) {
+    rage::invoke_rva<void>(RVA_DRAW_RECT, x, y, w, h, r, g, b, a, 0);
 }
 
+// يكتب نصاً يكون x هو منتصفه
+static void draw_text_centered(const char* text, float x, float y, float scale) {
+    rage::invoke_rva<void>(RVA_SET_TEXT_FONT, 1);
+    rage::invoke_rva<void>(RVA_SET_TEXT_SCALE, scale, scale);
+    rage::invoke_rva<void>(RVA_SET_TEXT_COLOUR, 255, 255, 255, 255);
+    rage::invoke_rva<void>(RVA_SET_TEXT_CENTRE, 1);
+    rage::invoke_rva<void>(RVA_BEGIN_TEXT_DISPLAY, "STRING");
+    rage::invoke_rva<void>(RVA_ADD_TEXT_SUBSTRING_PLAYER_NAME, text);
+    rage::invoke_rva<void>(RVA_END_TEXT_DISPLAY, x, y, 0);
+}
+
+static void draw_menu_header(const char* title) {
+    draw_rect(MENU_X, MENU_Y, MENU_WIDTH, HEADER_HEIGHT, 20, 100, 200, 230);
+    // y النص هو أعلاه، لذلك نرفعه قليلاً عن مركز المستطيل
+    draw_text_centered(title, MENU_X, MENU_Y - 0.024f, 0.70f);
+}
+
+static void draw_help_box(const char* text) {
+    rage::invoke_rva<void>(RVA_BEGIN_TEXT_DISPLAY_HELP, "STRING");
+    rage::invoke_rva<void>(RVA_ADD_TEXT_SUBSTRING_PLAYER_NAME, text);
+    rage::invoke_rva<void>(RVA_END_TEXT_DISPLAY_HELP, 0, 0, 0, -1);
+}
+
+// ===== الأزرار =====
+static constexpr int CONTROL_L1 = 205;  // INPUT_FRONTEND_LB
+static constexpr int CONTROL_R1 = 206;  // INPUT_FRONTEND_RB
+
+static bool is_pressed(int control) {
+    return rage::invoke_rva<int>(RVA_IS_CONTROL_PRESSED, 2, control) != 0;
+}
+
+static bool g_menu_open = false;
+static bool g_combo_was_down = false;
+
 static void on_game_tick() {
-    if (!g_tried_natives) {
-        g_tried_natives = true;
-        klog("[%s] calling init_native_table...\n", g_pluginName);
-        g_natives_ready = gta5::init_native_table(RVA_COMMAND_HASH_TBL);
-        klog("[%s] init_native_table=%d count=%u\n", g_pluginName, g_natives_ready ? 1 : 0, gta5::g_table_count);
+    // نبدّل الحالة مرة واحدة فقط عند بداية الضغط، لا في كل إطار
+    bool combo_down = is_pressed(CONTROL_L1) && is_pressed(CONTROL_R1);
+    if (combo_down && !g_combo_was_down) {
+        g_menu_open = !g_menu_open;
     }
+    g_combo_was_down = combo_down;
 
-    if (!g_natives_ready) return;
-
-    draw_persistent_hud_text("GoldHEN PRX Active - Press L1 + R1", 0.015f, 0.03f, 0.40f);
+    if (g_menu_open) {
+        draw_menu_header("SILENT MENU");
+    } else {
+        draw_help_box("Press ~INPUT_FRONTEND_LB~ + ~INPUT_FRONTEND_RB~");
+    }
 }
 
 static int64_t hk_get_player_ped(rage::scrNativeCallContext* ctx) {
