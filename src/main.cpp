@@ -12,7 +12,7 @@
 #define attr_public __attribute__((visibility("default")))
 
 attr_public const char* g_pluginName    = "GTAV_InGame_Msg";
-attr_public const char* g_pluginDesc    = "Debug HUD + notify for GTA V CUSA00411 01.57";
+attr_public const char* g_pluginDesc    = "Persistent banner test for GTA V CUSA00411 01.57";
 attr_public const char* g_pluginAuth    = "PS4Dev";
 attr_public uint32_t    g_pluginVersion = 0x00010000;
 
@@ -56,7 +56,7 @@ static void on_game_tick() {
         g_tried_natives = true;
         klog("[%s] calling init_native_table...\n", g_pluginName);
         g_natives_ready = gta5::init_native_table(RVA_COMMAND_HASH_TBL);
-        klog("[%s] init_native_table=%d\n", g_pluginName, g_natives_ready ? 1 : 0);
+        klog("[%s] init_native_table=%d count=%u\n", g_pluginName, g_natives_ready ? 1 : 0, gta5::g_table_count);
     }
 
     if (!g_natives_ready) return;
