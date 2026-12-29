@@ -36,8 +36,8 @@ static void send_ps4_notification(const char* msg) {
     memset(&req, 0, sizeof(req));
     req.type = NotificationRequest;
     req.unk3 = 0;
-    req.use_icon_image_uri = 0;
-    req.target_id = -1;
+    req.useIconImageUri = 0;
+    req.targetId = -1;
     strncpy(req.message, msg, sizeof(req.message) - 1);
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
 }
