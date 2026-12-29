@@ -43,33 +43,57 @@ jobs:
         run: |
           cd "$WORK"
           git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_SDK.git
-          make -C "$GOLDHEN_SDK" PRINTF=1 DEBUGFLAGS=1
+          make -C "$GOLDHEN_SDK" PRINTF=1 DEBUGFLAGS=1 || make -C "$GOLDHEN_SDK" all
+
+          mkdir -p "$GOLDHEN_SDK/include/GoldHEN"
+          COMMON_SRC=$(find "$GOLDHEN_SDK" -name "Common.h" | head -n 1 || true)
+          DETOUR_SRC=$(find "$GOLDHEN_SDK" -name "Detour.h" | head -n 1 || true)
+          echo "COMMON_SRC=$COMMON_SRC"
+          echo "DETOUR_SRC=$DETOUR_SRC"
+          [ -n "$COMMON_SRC" ] && cp -f "$COMMON_SRC" "$GOLDHEN_SDK/include/GoldHEN/"
+          [ -n "$DETOUR_SRC" ] && cp -f "$DETOUR_SRC" "$GOLDHEN_SDK/include/GoldHEN/"
+          find "$GOLDHEN_SDK" -maxdepth 3
 
       - name: Clone plugins repository + copy my plugin
         run: |
           cd "$WORK"
           git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_Repository.git
-          mkdir -p "GoldHEN_Plugins_Repository/plugin_src/$PLUGIN_NAME"
-          cp -r "$GITHUB_WORKSPACE/Makefile" "$GITHUB_WORKSPACE/src" "GoldHEN_Plugins_Repository/plugin_src/$PLUGIN_NAME/"
-          mkdir -p GoldHEN_Plugins_Repository/bin/plugins/elf_final
-          mkdir -p GoldHEN_Plugins_Repository/bin/plugins/prx_final
+          DEST="$WORK/GoldHEN_Plugins_Repository/plugin_src/$PLUGIN_NAME"
+          mkdir -p "$DEST/src"
+          mkdir -p "$WORK/GoldHEN_Plugins_Repository/bin/plugins/elf_final"
+          mkdir -p "$WORK/GoldHEN_Plugins_Repository/bin/plugins/prx_final"
+
+          if [ -d "$GITHUB_WORKSPACE/$PLUGIN_NAME" ]; then
+            cp -r "$GITHUB_WORKSPACE/$PLUGIN_NAME/." "$DEST/"
+          else
+            [ -f "$GITHUB_WORKSPACE/Makefile" ] && cp -f "$GITHUB_WORKSPACE/Makefile" "$DEST/"
+            if [ -d "$GITHUB_WORKSPACE/src" ]; then
+              cp -r "$GITHUB_WORKSPACE/src/." "$DEST/src/"
+            fi
+            [ -f "$GITHUB_WORKSPACE/invoker.hpp" ] && cp -f "$GITHUB_WORKSPACE/invoker.hpp" "$DEST/src/"
+            [ -f "$GITHUB_WORKSPACE/gta5_natives.hpp" ] && cp -f "$GITHUB_WORKSPACE/gta5_natives.hpp" "$DEST/src/"
+          fi
+          ls -la "$DEST" "$DEST/src"
 
       - name: Build PRX
         run: |
-          cd "$WORK/GoldHEN_Plugins_Repository"
-          make -C plugin_src/$PLUGIN_NAME
-          ls -la bin/plugins/prx_final/
+          DEST="$WORK/GoldHEN_Plugins_Repository/plugin_src/$PLUGIN_NAME"
+          cd "$DEST"
+          make clean
+          make GOLDHEN_SDK="$GOLDHEN_SDK" OO_PS4_TOOLCHAIN="$OO_PS4_TOOLCHAIN"
+          ls -la . build/
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.PLUGIN_NAME }}-prx
+          name: gta5_msg-prx
           path: |
-            ${{ env.WORK }}/GoldHEN_Plugins_Repository/bin/plugins/prx_final/${{ env.PLUGIN_NAME }}.prx
-            ${{ env.WORK }}/GoldHEN_Plugins_Repository/bin/plugins/elf_final/${{ env.PLUGIN_NAME }}.elf
+            ${{ env.WORK }}/GoldHEN_Plugins_Repository/plugin_src/${{ env.PLUGIN_NAME }}/gta5_msg.prx
+            ${{ env.WORK }}/GoldHEN_Plugins_Repository/plugin_src/${{ env.PLUGIN_NAME }}/build/gta5_msg.elf
+            ${{ env.WORK }}/GoldHEN_Plugins_Repository/plugin_src/${{ env.PLUGIN_NAME }}/build/gta5_msg.oelf
 
       - name: Create GitHub Release (عند وضع tag مثل v1.0)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.WORK }}/GoldHEN_Plugins_Repository/bin/plugins/prx_final/${{ env.PLUGIN_NAME }}.prx
+          files: ${{ env.WORK }}/GoldHEN_Plugins_Repository/plugin_src/${{ env.PLUGIN_NAME }}/gta5_msg.prx
