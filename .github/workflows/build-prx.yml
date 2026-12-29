@@ -1,32 +1,74 @@
-name: Build PS4 GoldHEN PRX
+name: Build GoldHEN PRX
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PLUGIN_NAME: hello_ar
+  WORK: ${{ github.workspace }}/_work
+  OO_PS4_TOOLCHAIN: ${{ github.workspace }}/_work/OpenOrbis/PS4Toolchain
+  GOLDHEN_SDK: ${{ github.workspace }}/_work/GoldHEN_Plugins_SDK
+  TOOLCHAIN_URL: https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz
 
 jobs:
-  build-prx:
-    runs-on: ubuntu-24.04
-    container:
-      image: openorbis/toolchain:latest
+  build:
+    runs-on: ubuntu-22.04
+
     steps:
-      - name: Checkout plugin source
+      - name: Checkout (مشروعك)
         uses: actions/checkout@v4
 
-      - name: Clone & build GoldHEN Plugins SDK
+      - name: Install clang / lld / make
         run: |
-          git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_SDK.git /tmp/gh-sdk
-          make -C /tmp/gh-sdk all
-          echo "GOLDHEN_SDK=/tmp/gh-sdk" >> $GITHUB_ENV
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make curl git
+          which clang ld.lld llvm-ar
 
-      - name: Build gta5_msg.prx
+      - name: Download OpenOrbis toolchain
         run: |
-          chmod +x build.sh
-          ./build.sh
+          mkdir -p "$WORK" && cd "$WORK"
+          curl -fL -o tc.tgz "$TOOLCHAIN_URL"
+          tar xzf tc.tgz
+          chmod +x "$OO_PS4_TOOLCHAIN"/bin/linux/create-fself
+          ls "$OO_PS4_TOOLCHAIN"
 
-      - name: Upload gta5_msg.prx artifact
+      - name: Build GoldHEN Plugins SDK
+        run: |
+          cd "$WORK"
+          git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_SDK.git
+          make -C "$GOLDHEN_SDK" PRINTF=1 DEBUGFLAGS=1
+
+      - name: Clone plugins repository + copy my plugin
+        run: |
+          cd "$WORK"
+          git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_Repository.git
+          cp -r "$GITHUB_WORKSPACE/$PLUGIN_NAME" GoldHEN_Plugins_Repository/plugin_src/
+          mkdir -p GoldHEN_Plugins_Repository/bin/plugins/elf_final
+          mkdir -p GoldHEN_Plugins_Repository/bin/plugins/prx_final
+
+      - name: Build PRX
+        run: |
+          cd "$WORK/GoldHEN_Plugins_Repository"
+          make -C plugin_src/$PLUGIN_NAME
+          ls -la bin/plugins/prx_final/
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: gta5_msg_prx
-          path: gta5_msg.prx
+          name: ${{ env.PLUGIN_NAME }}-prx
+          path: |
+            ${{ env.WORK }}/GoldHEN_Plugins_Repository/bin/plugins/prx_final/${{ env.PLUGIN_NAME }}.prx
+            ${{ env.WORK }}/GoldHEN_Plugins_Repository/bin/plugins/elf_final/${{ env.PLUGIN_NAME }}.elf
+
+      - name: Create GitHub Release (عند وضع tag مثل v1.0)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.WORK }}/GoldHEN_Plugins_Repository/bin/plugins/prx_final/${{ env.PLUGIN_NAME }}.prx
