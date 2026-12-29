@@ -47,12 +47,11 @@ static void on_game_tick() {
         if (!g_natives_ready) return;
     }
 
-    if (!g_message_shown && !gta5::is_loading_screen_active()) {
-        if (++g_gameplay_frames >= 180) {
-            show_ingame_message("~g~GoldHEN PRX~w~ Loaded Inside ~y~GTA V~w~!");
-            g_message_shown = true;
-            klog("[%s] message sent\n", g_pluginName);
-        }
+    if (!g_message_shown && ++g_gameplay_frames >= 10) {
+        klog("[%s] sending message...\n", g_pluginName);
+        show_ingame_message("~g~GoldHEN PRX~w~ Loaded Inside ~y~GTA V~w~!");
+        g_message_shown = true;
+        klog("[%s] message sent\n", g_pluginName);
     }
 }
 
