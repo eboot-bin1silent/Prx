@@ -19,7 +19,7 @@ jobs:
 
       - name: Download OpenOrbis PS4 Toolchain
         run: |
-          wget -q https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.3/v0.5.3.zip -O oo-ps4.zip
+          wget -q https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/archive/refs/tags/v0.5.4.zip -O oo-ps4.zip
           mkdir -p /tmp/oo-ps4
           unzip -q oo-ps4.zip -d /tmp/oo-ps4
           echo "OO_PS4_TOOLCHAIN=/tmp/oo-ps4" >> $GITHUB_ENV
