@@ -12,7 +12,7 @@
 #define attr_public __attribute__((visibility("default")))
 
 attr_public const char* g_pluginName    = "GTAV_InGame_Msg";
-attr_public const char* g_pluginDesc    = "Staged HUD message test for GTA V CUSA00411 01.57";
+attr_public const char* g_pluginDesc    = "HUD message hook for GTA V CUSA00411 01.57";
 attr_public const char* g_pluginAuth    = "PS4Dev";
 attr_public uint32_t    g_pluginVersion = 0x00010000;
 
@@ -20,7 +20,7 @@ static constexpr uint64_t RVA_GET_PLAYER_PED   = 0xAA9310;
 static constexpr uint64_t RVA_GET_FRAME_COUNT  = 0x9F6430;
 static constexpr uint64_t RVA_COMMAND_HASH_TBL = 0x3E0F910;
 
-static constexpr bool ENABLE_NATIVE_MSG = false; // اجعلها true بعد ثبات الـ Hook
+static constexpr bool ENABLE_NATIVE_MSG = true;
 
 static Detour   g_frame_detour;
 static bool     g_hook_installed  = false;
@@ -75,6 +75,7 @@ extern "C" {
 
 attr_public int32_t plugin_load(int32_t argc, const char* argv[]) {
     (void)argc; (void)argv;
+    klog("[%s] plugin_load called\n", g_pluginName);
     return 0;
 }
 
@@ -94,6 +95,9 @@ int module_start(size_t argc, const void* argp) {
         klog("[%s] resolve_eboot_base failed\n", g_pluginName);
         return 0;
     }
+
+    klog("[%s] module_start | eboot_base_ok=1 | base=0x%llX\n",
+         g_pluginName, static_cast<unsigned long long>(rage::g_eboot_base));
 
     const uint8_t* p = reinterpret_cast<const uint8_t*>(rage::g_eboot_base + RVA_GET_PLAYER_PED);
     klog("[%s] prologue: %02X %02X %02X %02X %02X %02X %02X %02X\n",
