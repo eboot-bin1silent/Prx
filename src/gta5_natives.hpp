@@ -1,27 +1,15 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
+#include <GoldHEN/Common.h>
 #include "invoker.hpp"
-
-// ============================================================================
-//  فك تشفير جدول Natives لـ GTA V من الذاكرة الحية (rage::scrCommandHash)
-//  مهم جداً:
-//  الهاشات المدوّنة في خانة b323 أدناه هي هاشات المرجع القياسية (2013/b323).
-//  لعبة GTA V تغيّر هاشات الـ Natives مع كل تحديث عبر Crossmap.
-//  لإصدار PS4 1.57 (CUSA00411)، يمكنك تمرير جدول Crossmap الخاص بالتحديث
-//  أو تعبئة هاش 1.57 المحدّث لكل دالة HUD هنا.
-// ============================================================================
 
 namespace gta5 {
 
 namespace hash {
-    // التحقق من صحة الجدول (هاش GET_HASH_KEY المعتمد في PS4 CUSA00411 v1.57)
     static constexpr uint64_t GET_HASH_KEY_157 = 0x70E57E9927B6BA58ULL;
 
-    // ------------------------------------------------------------------------
-    // دوال الرسائل النصية العادية في HUD (يرجى مطابقتها مع Crossmap إصدارك 1.57)
-    // القيم الافتراضية هنا هي هاشات b323 المرجعية للتوضيح:
-    // ------------------------------------------------------------------------
+    // هاشات مرجعية (تحتاج مطابقة مع Crossmap 1.57 إن ظهرت كـ missing)
     static constexpr uint64_t BEGIN_TEXT_COMMAND_PRINT                  = 0xB87A37EEB7FAA67DULL;
     static constexpr uint64_t END_TEXT_COMMAND_PRINT                    = 0x9D77056A530643F6ULL;
 
@@ -127,7 +115,6 @@ inline bool init_native_table(uint64_t rva_table) {
         }
     }
 
-    // اختبار صحة الجدول عبر GET_HASH_KEY("gtalua") == 0x72B71C36
     void* fn = find_native(hash::GET_HASH_KEY_157);
     if (!fn) return false;
 
@@ -141,6 +128,11 @@ template <typename R, typename... Args>
 inline R invoke_hash(uint64_t h, Args... args) {
     void* fn = find_native(h);
     if (!fn) {
+        static uint64_t last_missing = 0;
+        if (last_missing != h) {
+            last_missing = h;
+            klog("[GTAV_InGame_Msg] missing native hash: 0x%016llX\n", (unsigned long long)h);
+        }
         if constexpr (!__is_same(R, void)) return R{};
         else return;
     }
