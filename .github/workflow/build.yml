@@ -1,0 +1,58 @@
+name: Build PRX
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout my plugin
+        uses: actions/checkout@v4
+
+      - name: Checkout GoldHEN plugins repo (common files + Makefile template)
+        uses: actions/checkout@v4
+        with:
+          repository: GoldHEN/GoldHEN_Plugins_Repository
+          path: PR
+          fetch-depth: 0
+
+      - name: Checkout GoldHEN Plugins SDK
+        uses: actions/checkout@v4
+        with:
+          repository: GoldHEN/GoldHEN_Plugins_SDK
+          path: SDK
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm lld
+          curl -sL https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/latest/download/toolchain.tar.gz | tar xz -C ./
+          echo "OO_PS4_TOOLCHAIN=$GITHUB_WORKSPACE/OpenOrbis/PS4Toolchain" >> $GITHUB_ENV
+          echo "GOLDHEN_SDK=$GITHUB_WORKSPACE/SDK" >> $GITHUB_ENV
+
+      - name: Build SDK library
+        run: make -C SDK PRINTF=1 DEBUGFLAGS=1
+
+      - name: Build plugin
+        run: |
+          mkdir -p PR/plugin_src/hello_plugin
+          cp -r plugin_hello/source PR/plugin_src/hello_plugin/source
+          cp PR/plugin_src/button_swap/Makefile PR/plugin_src/hello_plugin/Makefile
+          mkdir -p PR/bin/plugins/prx_final PR/bin/plugins/elf_final
+          make -C PR/plugin_src/hello_plugin PRINTF=1
+          ls -la PR/bin/plugins/prx_final
+
+      - name: Package
+        run: |
+          mkdir -p out/plugins
+          cp PR/bin/plugins/prx_final/hello_plugin.prx out/plugins/
+          printf "[default]\n/data/GoldHEN/plugins/hello_plugin.prx\n" > out/plugins.ini
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: hello_plugin
+          path: out/
+          if-no-files-found: error
