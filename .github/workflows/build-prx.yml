@@ -8,40 +8,20 @@ on:
 jobs:
   build-prx:
     runs-on: ubuntu-24.04
+    container:
+      image: openorbis/toolchain:latest
     steps:
       - name: Checkout plugin source
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang lld llvm make wget unzip git binutils
-
-      - name: Download OpenOrbis PS4 Toolchain
-        run: |
-          wget -q https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/archive/refs/tags/v0.5.4.zip -O oo-ps4.zip
-          mkdir -p /tmp/oo-ps4
-          unzip -q oo-ps4.zip -d /tmp/oo-ps4
-          find /tmp/oo-ps4 -name "*.tar.gz" -exec tar -xzf {} -C /tmp/oo-ps4 \;
-          if [ ! -d "/tmp/oo-ps4/include" ]; then
-            SUBDIR=$(find /tmp/oo-ps4 -type d -name "include" -exec dirname {} \; | head -n 1)
-            if [ -n "$SUBDIR" ]; then
-              cp -r "$SUBDIR"/* /tmp/oo-ps4/
-            fi
-          fi
-          ls -la /tmp/oo-ps4/include/stdio.h
-          echo "OO_PS4_TOOLCHAIN=/tmp/oo-ps4" >> $GITHUB_ENV
-
       - name: Clone & build GoldHEN Plugins SDK
         run: |
           git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_SDK.git /tmp/gh-sdk
-          sed -i 's/-isysroot/-nostdinc -isysroot/g' /tmp/gh-sdk/Makefile
           make -C /tmp/gh-sdk all
           echo "GOLDHEN_SDK=/tmp/gh-sdk" >> $GITHUB_ENV
 
       - name: Build gta5_msg.prx
         run: |
-          sed -i 's/-isysroot/-nostdinc -isysroot/g' Makefile 2>/dev/null || true
           chmod +x build.sh
           ./build.sh
 
