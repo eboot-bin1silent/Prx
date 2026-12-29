@@ -12,7 +12,7 @@
 #define attr_public __attribute__((visibility("default")))
 
 attr_public const char* g_pluginName    = "GTAV_InGame_Msg";
-attr_public const char* g_pluginDesc    = "Persistent HUD + launch notify for GTA V CUSA00411 01.57";
+attr_public const char* g_pluginDesc    = "Debug HUD + notify for GTA V CUSA00411 01.57";
 attr_public const char* g_pluginAuth    = "PS4Dev";
 attr_public uint32_t    g_pluginVersion = 0x00010000;
 
@@ -20,17 +20,15 @@ static constexpr uint64_t RVA_GET_PLAYER_PED   = 0xAA9310;
 static constexpr uint64_t RVA_GET_FRAME_COUNT  = 0x9F6430;
 static constexpr uint64_t RVA_COMMAND_HASH_TBL = 0x3E0F910;
 
-static constexpr bool ENABLE_PERSISTENT_HUD = true;
-
 static Detour   g_frame_detour;
 static bool     g_hook_installed  = false;
 static bool     g_logged_first_hk = false;
+static bool     g_tried_natives   = false;
 static bool     g_natives_ready   = false;
 static int      g_last_frame      = -1;
 
 typedef int64_t (*native_handler_t)(rage::scrNativeCallContext*);
 
-// إشعار نظام PS4 عند تحميل الإضافة (يظهر حتى لو لم يجهز HUD اللعبة)
 static void send_ps4_notification(const char* msg) {
     OrbisNotificationRequest req;
     memset(&req, 0, sizeof(req));
@@ -39,10 +37,10 @@ static void send_ps4_notification(const char* msg) {
     req.useIconImageUri = 0;
     req.targetId = -1;
     strncpy(req.message, msg, sizeof(req.message) - 1);
-    sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+    int ret = sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+    klog("[%s] notify ret=%d\n", g_pluginName, ret);
 }
 
-// رسم نص ثابت في كل إطار (أسلوب قوائم الغش)
 static void draw_persistent_hud_text(const char* text, float x, float y, float scale) {
     gta5::invoke_hash<void>(gta5::hash::SET_TEXT_FONT, 0);
     gta5::invoke_hash<void>(gta5::hash::SET_TEXT_SCALE, scale, scale);
@@ -54,12 +52,14 @@ static void draw_persistent_hud_text(const char* text, float x, float y, float s
 }
 
 static void on_game_tick() {
-    if (!ENABLE_PERSISTENT_HUD) return;
-
-    if (!g_natives_ready) {
+    if (!g_tried_natives) {
+        g_tried_natives = true;
+        klog("[%s] calling init_native_table...\n", g_pluginName);
         g_natives_ready = gta5::init_native_table(RVA_COMMAND_HASH_TBL);
-        if (!g_natives_ready) return;
+        klog("[%s] init_native_table=%d\n", g_pluginName, g_natives_ready ? 1 : 0);
     }
+
+    if (!g_natives_ready) return;
 
     draw_persistent_hud_text("GoldHEN PRX Active - Press L1 + R1", 0.015f, 0.03f, 0.40f);
 }
