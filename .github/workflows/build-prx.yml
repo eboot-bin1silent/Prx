@@ -49,7 +49,8 @@ jobs:
         run: |
           cd "$WORK"
           git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_Repository.git
-          cp -r "$GITHUB_WORKSPACE/$PLUGIN_NAME" GoldHEN_Plugins_Repository/plugin_src/
+          mkdir -p "GoldHEN_Plugins_Repository/plugin_src/$PLUGIN_NAME"
+          cp -r "$GITHUB_WORKSPACE/Makefile" "$GITHUB_WORKSPACE/src" "GoldHEN_Plugins_Repository/plugin_src/$PLUGIN_NAME/"
           mkdir -p GoldHEN_Plugins_Repository/bin/plugins/elf_final
           mkdir -p GoldHEN_Plugins_Repository/bin/plugins/prx_final
 
