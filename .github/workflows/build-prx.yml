@@ -23,10 +23,14 @@ jobs:
           mkdir -p /tmp/oo-ps4
           unzip -q oo-ps4.zip -d /tmp/oo-ps4
           find /tmp/oo-ps4 -name "*.tar.gz" -exec tar -xzf {} -C /tmp/oo-ps4 \;
-          INCLUDE_DIR=$(find /tmp/oo-ps4 -type d -name "include" | head -n 1)
-          TOOLCHAIN_ROOT=$(dirname "$INCLUDE_DIR")
-          echo "Found Toolchain at: $TOOLCHAIN_ROOT"
-          echo "OO_PS4_TOOLCHAIN=$TOOLCHAIN_ROOT" >> $GITHUB_ENV
+          if [ ! -d "/tmp/oo-ps4/include" ]; then
+            SUBDIR=$(find /tmp/oo-ps4 -type d -name "include" -exec dirname {} \; | head -n 1)
+            if [ -n "$SUBDIR" ]; then
+              cp -r "$SUBDIR"/* /tmp/oo-ps4/
+            fi
+          fi
+          ls -la /tmp/oo-ps4/include/stdio.h
+          echo "OO_PS4_TOOLCHAIN=/tmp/oo-ps4" >> $GITHUB_ENV
 
       - name: Clone & build GoldHEN Plugins SDK
         run: |
