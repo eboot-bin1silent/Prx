@@ -72,6 +72,7 @@ public:
 
     template <typename T>
     void push(T value) {
+        if (m_argument_count >= 31) return;
         memset(&m_buffer[8 * m_argument_count], 0, 8);
         *reinterpret_cast<T*>(&m_buffer[8 * m_argument_count]) = value;
         m_argument_count++;
